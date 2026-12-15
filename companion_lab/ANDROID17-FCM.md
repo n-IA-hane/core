@@ -1,5 +1,7 @@
 # Incoming calls with FCM on Android 17
 
+[Watch a separate recorded run](demo/README.md#an-incoming-call-with-the-screen-off) · [See the control flow](protocol/flows.md)
+
 Four FCM wake messages reached the background client after its Home Assistant WebSocket was deliberately disconnected. In each case the app logged one wake, reopened the socket and received one authenticated invitation. Google Play services stayed connected and the Android app process stayed alive.
 
 The lab used a private Android debug build, a Google Play emulator, Home Assistant 2026.11.1 and a registered SIP caller. Times below are milliseconds from the first captured SIP INVITE. Android notification records were sampled, so these times are approximate.

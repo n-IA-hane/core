@@ -1,92 +1,81 @@
-# Companion Lab
+# Incoming audio calls for Companion
 
-A visitor presses the doorbell. The wall tablet, a desk phone and two mobiles ring.
-Someone answers on the tablet. Both mobiles stop ringing, even if one of them
-was still connecting its audio.
+A visitor presses the doorbell. The wall tablet, two phones and a desk phone
+ring. Someone picks up the desk phone while Android is still connecting.
+The doorbell or PBX knows who answered and tells the other devices to stop.
 
-This experiment gives an integration a way to offer an incoming audio call
-to a Companion installation. The same interface works with the included
-demo doorbell and with a PBX. Each provider can see all of its own destinations
-and decides who gets the call.
+[Watch two Android demos](demo/README.md) · [Run the local doorbell](#try-a-call-without-a-pbx) · [Follow the messages](protocol/flows.md) · [Review the protocol](protocol/README.md)
 
-```text
-                   Home Assistant
-                          │
-       ┌──────────────────┴─────────────────┐
-       │                                    │
- Demo doorbell                     VoIP Stack
-       │                            ├─ SIP phone
-       │                            ├─ Browser
-       │                            └─ ESP intercom
-       └──────────────────┬─────────────────┘
-                          │
-                    Companion Lab
-                 one invite per phone
-                          │
-            ┌─────────────┴──────────────┐
-            │                            │
-      Live HA socket              Optional wake
-            │                   FCM / APNs demo
-            │                            ┊
-            └─────────────┬──────────────┘
-                  ┌───────┴────────┐
-                  │                │
-               Android            iOS
-             Core-Telecom       CallKit
-                  │                │
-                  └───────┬────────┘
-                          │
-             WebRTC audio with provider
-                direct or through TURN
-```
+This independent experiment for [Home Assistant discussion #5974](https://github.com/orgs/home-assistant/discussions/5974)
+runs as two custom integrations on stock Home Assistant. The client opts in
+per server. A phone uses its Home Assistant login and can receive calls from
+different providers without SIP credentials. The existing Mobile App integration
+and the official push service stay unchanged.
 
-**Status.** This is an independent prototype on a fork. All server code lives
-under this directory. Home Assistant Core, its built-in `mobile_app` integration
-and the existing notification service stay unchanged. The protocol is a
-proposal for [discussion 5974](https://github.com/orgs/home-assistant/discussions/5974).
+## Watch a phone reconnect
 
-| Part | What you can try |
-| --- | --- |
-| [Companion Lab](custom_components/companion_lab) | Subscribe over HA's authenticated WebSocket, negotiate capabilities, exchange call events and signaling. |
-| [Demo doorbell](custom_components/companion_lab_demo) | Send a test message, ring one or more phones and hear your own voice. Runs locally without a phone account. |
-| [Android](https://github.com/n-IA-hane/android/blob/lab/companion-calls/docs/companion-calls.md) | Opt in per server. Answer through Android Telecom and talk over native WebRTC. |
-| [iOS](https://github.com/n-IA-hane/iOS/tree/lab/companion-calls/companion_lab) | Exercise the portable Swift controller and inspect the CallKit and PushKit adapters. App wiring, signing and physical testing remain open. |
-| [Wake messages](https://github.com/n-IA-hane/mobile-apps-fcm-push/tree/lab/companion-calls/companion_lab) | Check Android and iOS payloads offline. A separate private sender exercised Google delivery. No production service is deployed. |
-| [VoIP Stack](https://github.com/n-IA-hane/esphome-intercom/tree/dev/tools/companion_lab) | Share an extension with existing SIP, ESP and dashboard clients. The phone needs no SIP credentials. |
+[![Android 17 emulator receiving an incoming doorbell call after reconnecting to Home Assistant](demo/android-firebase.gif)](demo/android-firebase.mp4?raw=true)
+
+[Play the 28-second MP4](demo/android-firebase.mp4?raw=true) · [Read the transcript and timing notes](demo/README.md#an-incoming-call-with-the-screen-off)
+
+The screen recording above used a private Firebase project. Android Telecom
+rang with the display off. We pressed Power, unlocked and answered. You can
+try the local path below without setting up a PBX or a cloud sender.
 
 ## Try a call without a PBX
 
-Use a disposable Home Assistant instance with the official mobile app integration
-enabled. Copy the two folders inside [custom_components](custom_components) to
-the instance's `custom_components` directory. Add these entries to its configuration
-and restart the test instance.
+Get just the lab directory from this fork.
 
-```yaml
-companion_lab:
-companion_lab_demo:
+```sh
+git clone --depth 1 --filter=blob:none --sparse --branch lab/companion-calls https://github.com/n-IA-hane/core.git companion-demo
+cd companion-demo
+git sparse-checkout set companion_lab
+cd companion_lab
 ```
 
-1. Build the [Android lab branch](https://github.com/n-IA-hane/android/tree/lab/companion-calls).
-   Use a separate test profile. The distributed Companion Phone APK uses VoIP
-   Stack's own interface. This prototype tests a shared interface that a
-   doorbell or another provider can also use.
-2. Onboard the test server normally. Grant access to notifications, microphone and,
-   where required, the local network. In the server's Companion settings open
-   **Persistent connection**, choose **Always** and enable **Incoming calls**.
-3. As an administrator, open **Developer tools > Actions**. Run
-   `companion_lab_demo.notice` for the phone. A test message confirms the
-   subscription without starting a call.
-4. Put on headphones. Run `companion_lab_demo.ring` with that device selected.
-   Answer and speak. The demo sends your audio back to you on the local network.
-   With two phones selected the first to connect hears the echo. A decline
-   withdraws just that phone.
-5. Hang up or use `companion_lab_demo.cancel`. Turn off **Incoming calls** to
-   withdraw the subscription. Remove the two entries and restart to retire the lab.
+You need a disposable Home Assistant instance with **Mobile App** enabled and
+an Android phone or emulator on a network that permits direct WebRTC audio.
+The demo rings for 30 seconds. Use headphones to avoid feedback.
 
-Only the demo depends on aiortc. It uses direct LAN candidates and keeps no
-recordings. Other providers choose their own media engine. For example, VoIP Stack
-uses the current HA WebRTC servers to support TURN. A TURN server helps audio
-cross networks. It cannot wake a suspended app.
+1. Copy the two folders inside [custom_components](custom_components) to
+   the test instance's `custom_components` folder. Add these entries to
+   `configuration.yaml` and restart the test instance.
+
+   ```yaml
+   companion_lab:
+   companion_lab_demo:
+   ```
+
+2. Follow the [Android build and installation steps](https://github.com/n-IA-hane/android/blob/lab/companion-calls/docs/companion-calls.md#build-and-install-the-minimal-app)
+   in a separate test profile. The minimal build needs no Firebase project.
+   The earlier Companion Phone APK linked in the opening discussion uses a
+   different interface.
+3. Add your test server in Companion. On that trusted server, enable
+   **Remotely control app & device** under **Security**. Open **Persistent
+   connection**, choose **Always** and enable **Incoming calls**. Allow
+   microphone, notifications and, when requested, local network access.
+4. As an administrator, open **Developer tools > Actions** in Home Assistant.
+   Select `companion_lab_demo.ring`, choose the registered Android device and
+   run the action. Answer and speak. You should hear your own voice returned
+   by the server.
+5. Hang up or run `companion_lab_demo.cancel`. To test the subscription on its
+   own, run `companion_lab_demo.notice`. The app should show **Companion Lab
+   is connected**. See [cleanup instructions](VERIFY.md#removal) when done.
+
+[Watch the local echo test](demo/README.md#local-doorbell) · [Run the software tests without a phone](VERIFY.md)
+
+## Which part belongs where?
+
+![Connected Android devices use the HA socket. A previously enrolled disconnected phone can use Firebase to reconnect. WebRTC carries the audio after acceptance.](demo/delivery.svg)
+
+| Component | Responsibility and scope |
+| --- | --- |
+| [Companion Lab](custom_components/companion_lab) | Match the authenticated connection to the opted-in device and deliver one invitation per phone. |
+| [Demo doorbell](custom_components/companion_lab_demo) | Choose a winner and echo that participant's microphone over a direct WebRTC connection. |
+| [VoIP Stack](https://github.com/n-IA-hane/esphome-intercom/tree/dev/tools/companion_lab) | An optional second provider. Phone, browser, ESP and SIP clients can share an extension. |
+| [Android](https://github.com/n-IA-hane/android/blob/lab/companion-calls/docs/companion-calls.md) | Handle the system call with Core-Telecom and connect the existing native WebRTC module. Tested on an Android 17 emulator. |
+| [Swift and iOS](https://github.com/n-IA-hane/iOS/tree/lab/companion-calls/companion_lab) | Exercise the portable controller. App integration, PushKit delivery and physical CallKit tests remain open. |
+| [Push messages](https://github.com/n-IA-hane/mobile-apps-fcm-push/tree/lab/companion-calls/companion_lab) | Build and validate the Android and Apple envelopes offline. The live Android trial used a separate private sender. |
 
 ## What happens when two phones answer?
 
@@ -144,8 +133,17 @@ a forced TURN route, the delayed-start case and a full hangup. In a separate
 messages, including one in deep Doze. Telecom reported ringing while the
 display stayed off. We unlocked the emulator to answer.
 
+## Where feedback would help
+
+If another phone answers while an app is reconnecting, the invitation has
+already gone away. The app can tell it should stop ringing but can no longer
+distinguish a cancellation from an answer elsewhere. Could an authenticated
+receiver retrieve just the end reason for a short time?
+[See the timing cases and the iOS trade-off](protocol/flows.md#4-the-call-ends-while-the-app-reconnects).
+
 ## Review and reproduce
 
+- [Wire diagrams, coexistence with older servers and cancellation](protocol/flows.md)
 - [Protocol, ownership, failure cases and migration](protocol/README.md)
 - [Machine-readable schema](protocol/v1.schema.json) and [shared examples](protocol/vectors.json)
 - [Tests and limits](VERIFY.md)

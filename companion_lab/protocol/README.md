@@ -1,5 +1,7 @@
 # Companion Lab protocol 1
 
+[Sequence diagrams](flows.md) · [Try the demo](../README.md#try-a-call-without-a-pbx) · [Recorded calls](../demo/README.md)
+
 A call provider decides who can answer. A phone decides whether to participate.
 The server carries signaling on an authenticated Home Assistant connection. The
 operating system presents the call. WebRTC connects the phone to the provider.
@@ -61,6 +63,9 @@ registration is still current. No retry follows a denial, logout or timeout.
 
 A `notification` carries a short message. The lab uses it to check the connection
 before any audio is involved. A `notify`-only client cannot receive calls.
+
+The current Android lab build requires both `notify` and `calls.audio` in the reply.
+The server can negotiate a smaller common set with a different client.
 
 A `calls.audio` subscriber can receive `start` and `end` events. Every participant
 has its own random UUID, even when two phones share a number. The provider keeps
@@ -149,7 +154,7 @@ the user's consent and own the delivery token. There is no public token setter.
 
 While the socket is open, it receives the invitation directly. After socket
 loss, an enrolled installation remains eligible for calls only. A single
-synchronous, nonblocking `enqueue` receives the [wake simulator](https://github.com/n-IA-hane/mobile-apps-fcm-push/tree/lab/companion-calls/companion_lab)
+synchronous, nonblocking `enqueue` receives the [wake message builder](https://github.com/n-IA-hane/mobile-apps-fcm-push/tree/lab/companion-calls/companion_lab)
 snapshot with `hello`, `start`, `state` and `remaining_ms`. The adapter must drop
 expired or withdrawn work before delivery. Only the original HA login can
 reconnect and fetch the caller. A late cleanup from a previous adapter cannot

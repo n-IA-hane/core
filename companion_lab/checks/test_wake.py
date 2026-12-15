@@ -64,7 +64,16 @@ async def test_sleeping_installation_must_reauthenticate(
 
 
 @pytest.mark.parametrize(
-    "reason", ["logout", "unregister", "opt_out", "rotate", "cancel", "expiry"]
+    "reason",
+    [
+        "logout",
+        "unregister",
+        "opt_out",
+        "rotate",
+        "cancelled",
+        "answered_elsewhere",
+        "expiry",
+    ],
 )
 async def test_stale_wake_cannot_resurrect_a_call(
     hass: HomeAssistant,
@@ -113,17 +122,22 @@ async def test_stale_wake_cannot_resurrect_a_call(
         )
     elif reason == "unregister":
         detach()
-    elif reason == "cancel":
-        await call.end("cancelled")
+    elif reason in ("cancelled", "answered_elsewhere"):
+        await call.end(reason)
     else:
         await asyncio.sleep(0.2)
     await hass.async_block_till_done()
     assert call.state == "ended"
-    if reason in ("cancel", "expiry"):
+    if reason in ("cancelled", "answered_elsewhere", "expiry"):
         next_client = await hass_ws_client(hass, access_token=token)
         assert (await subscribe(next_client, "room"))["success"]
         assert (await next_client.receive_json())["event"]["type"] == "hello"
-        assert not (await act(next_client, call, "answer", 2))["success"]
+        # A late wake cannot recover the caller or even the terminal reason.
+        for command_id, action in enumerate(("get", "answer"), 2):
+            reply = await act(next_client, call, action, command_id)
+            assert reply["id"] == command_id
+            assert reply["error"]["code"] == "not_found"
+            assert "Visitor" not in repr(reply)
     else:
         assert not hub.targets("calls.audio")
     wake.assert_called_once()

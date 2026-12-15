@@ -11,6 +11,25 @@ python -m pip install -r requirements-lab.txt
 python -m pytest -q
 ```
 
+## Watch one call race in a test
+
+Run this one case after installation. Two local WebRTC peers answer the same
+call from the demo provider, each with its own invitation ID. The
+test verifies that only one peer receives audio and the other sees
+`answered_elsewhere`.
+
+```sh
+python -m pytest -q checks/test_calls.py::test_two_devices_ready_together_no_sip
+```
+
+To check the case where a wake arrives after another device answered, run
+the following test. A late `get` and a late `answer` both return `not_found`.
+No second push is sent.
+
+```sh
+python -m pytest -q 'checks/test_wake.py::test_stale_wake_cannot_resurrect_a_call[answered_elsewhere]'
+```
+
 ## What the tests exercise
 
 | Scenario | Expected result |
@@ -36,42 +55,25 @@ client. They offer different tones to the demo provider. It decodes the echo
 and compares the frequency against the winning participant. The clients stand
 in for mobile devices. No physical phone is needed for this test.
 
-## Registration and delivery checks
+## What passed
 
-We ran 39 Companion Lab checks and eight PBX checks on each of Home Assistant
-2026.11.1, 2026.12.2 and the [Core development revision](https://github.com/home-assistant/core/commit/a92a7a3f08653b1262b854cb13d3a587447e3408).
-All passed. We created a mobile registration with HA's HTTP API, reloaded its config entry twice and
-rang it through the original socket after each reload. A separate test kept
-two sockets open for the same login. Only the replacement could control the
-invitation. A second login for the same user could not take over.
+On December 15, 2026 we ran all 40 server checks on Home Assistant 2026.11.1,
+2026.12.2 and [Core development revision a92a7a3](https://github.com/home-assistant/core/commit/a92a7a3f08653b1262b854cb13d3a587447e3408).
+The pinned environment above uses 2026.12.2. We installed its dependencies
+from scratch and repeated both selected checks.
 
-The [eight PBX checks](https://github.com/n-IA-hane/esphome-intercom/blob/99b4c11a41020517f37c4401edc4d221d919cfa8/tools/companion_lab/qualification.py)
-include two pending mobile answers with a SIP or mobile winner. The standalone
-demo separately exercises two simultaneous WebRTC ready requests.
+| Test surface | Result | What it establishes |
+| --- | --- | --- |
+| HA registration | 40 server checks per version, including reload and takeover | Reloading Mobile App twice preserved the phone. A different login for the same user could not take control. |
+| [VoIP Stack](https://github.com/n-IA-hane/esphome-intercom/blob/99b4c11a41020517f37c4401edc4d221d919cfa8/tools/companion_lab/qualification.py) | 8 provider checks | Browser, SIP or mobile can win. The other participants release their resources. |
+| [Android](https://github.com/n-IA-hane/android/blob/lab/companion-calls/docs/companion-calls.md) | 242 selected JVM tests on the recorded build | Protocol handling, local push, call controls and WebRTC lifecycle. The two subsequent changes have separate targeted checks. |
+| [Swift](https://github.com/n-IA-hane/iOS/tree/lab/companion-calls/companion_lab) | 21 portable tests on Linux | Controller behavior with simulated Apple services and media, including local microphone denial. |
+| [Push envelopes](https://github.com/n-IA-hane/mobile-apps-fcm-push/tree/lab/companion-calls/companion_lab) | 19 Node tests | Capability, expiry, envelope contents and package restriction. No live cloud credentials are required. |
 
-We passed a synthetic wake snapshot from a disconnected installation to both
-offline payload builders. They produced the same six fields after decoding
-the string values in the Android message. The client had to authenticate on
-the matching registration before it could obtain the caller.
-
-The updated Android branch passed 253 JVM tests and the Swift controller
-passed 20 portable tests on Linux. We checked a phone clock ten seconds fast
-with an eight-second invitation in those tests. The Android emulator clock
-was left unchanged in the [call and reconnect trials](ANDROID17.md).
-
-## Initial lab results
-
-On December 15, 2026 the lab passed 26 checks on Home Assistant 2026.11.1
-and 2026.12.2, including the authenticated WebSocket, the shared message
-schema and the two-client WebRTC echo test. The additional six PBX scenarios
-passed on both versions. All 32 also passed on the [Core development revision](https://github.com/home-assistant/core/commit/a92a7a3f08653b1262b854cb13d3a587447e3408) used for this fork with the demo and provider dependencies installed. On the mixed account we let the SIP peer win,
-then the browser, then one of the two Companion clients. In each case there
-was one committed participant and all per-call resources were released.
-
-The Android lab passed 243 focused JVM tests.
-The Swift suite passed 15 portable tests on Linux. We tested the two offline
-push builders with 13 Node checks. Neither exercise sends a notification
-through Google or Apple.
+The [two recorded calls](demo/README.md) are separate from the software
+suite and the [seven earlier Android trials](ANDROID17-FCM.md). The Android
+lab used a Google Play emulator with a virtual microphone. The [TURN and
+reconnect report](ANDROID17.md) describes the earlier network tests.
 
 ## Cross-project tests
 
