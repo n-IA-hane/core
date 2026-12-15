@@ -7,3 +7,11 @@ numpy==2.3.2
 jsonschema==4.26.0
 PyNaCl==1.6.2
 PyTurboJPEG==1.8.3
+# The ordinary mobile_app notification test imports Cloud and Conversation.
+gazetteer-matcher==1.1.0
+hassil==3.13.1
+home-assistant-intents==2026.12.1
+mutagen==1.48.1
+ha-ffmpeg==3.2.2
+pymicro-vad==1.0.1
+pyspeex-noise==1.0.2
