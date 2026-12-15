@@ -67,8 +67,9 @@ companion_lab_demo:
 ```
 
 1. Build the [Android lab branch](https://github.com/n-IA-hane/android/tree/lab/companion-calls).
-   Use a separate test profile. The independently distributed Companion Phone APK
-   uses an earlier protocol.
+   Use a separate test profile. The distributed Companion Phone APK uses VoIP
+   Stack's own interface. This prototype tests a shared interface that a
+   doorbell or another provider can also use.
 2. Onboard the test server normally. Grant access to notifications, microphone and,
    where required, the local network. In the server's Companion settings open
    **Persistent connection**, choose **Always** and enable **Incoming calls**.
@@ -116,9 +117,24 @@ sequenceDiagram
     H->>P: Release A
 ```
 
-The phone that taps Answer first may have a slower connection. Only provider
-confirmation enables conversation audio. A browser or desk phone can still win
-while both mobile devices are connecting.
+The diagram shows the demo provider, which can prepare both phones at once.
+On a normal VoIP Stack call, browsers and mobile clients on the same extension
+take turns preparing their media. A second phone can press Answer while the
+first one connects. The SIP phone can still win during that wait.
+
+Conversation audio starts once the provider confirms the winner.
+
+## What happens if the app disconnects?
+
+During ringing the same login can resume its invitation for up to 15 seconds,
+within the original deadline. Reloading Mobile App keeps a valid subscription.
+A negotiated conversation ends when its connection is lost.
+
+If the phone was already asleep when the call started, a trusted adapter can
+queue a wake through [an opt-in registration](protocol/README.md). The phone
+must reconnect to retrieve the caller's name or answer. The registration
+lives in memory until revoked or HA restarts. The lab tests this with an
+offline simulator. For the Android walkthrough keep the connection open.
 
 ## Measurements
 

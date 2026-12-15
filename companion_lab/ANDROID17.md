@@ -45,3 +45,19 @@ Each row covers about 20 s on the timer-fix build with the emulator awake and th
 | In call, repeat | 1170 ms | 240241 / 244233 | 364864 / 149059 |
 
 No new subscriptions appeared inside the six windows. Two worker wake locks were present with incoming calls both off and on. Two additional wake locks during calls disappeared on hangup. These short observations cannot predict battery life or establish a CPU or memory cost for the switch. Physical audio, mobile networks, Bluetooth, iOS and installation through the package installer remain untested.
+
+## Reloading one phone and recovering an interrupted ring
+
+Reloading the test phone's Mobile App entry reproduced the missing phone with the [original server](https://github.com/n-IA-hane/core/tree/5740c0a21c1fb8c8abf62a4b6e2c9e9262c7a10f/companion_lab). The entry reported loaded, but the phone disappeared from the picker and its account was still unavailable seven seconds later. Home Assistant stayed running throughout each entry reload.
+
+| Server and Android client | After entry reload | After disconnecting the ringing phone |
+| --- | --- | --- |
+| Original server and previous client | Phone missing | Not run |
+| Server fix and previous client | Selected and reachable | Same invitation resumed after 10.142 s |
+| Final server and [updated client](https://github.com/n-IA-hane/android/tree/3cfab90f3f4de08d19d19907bb8ecf768f3693ff) | Selected and reachable | Same invitation resumed after 10.245 s |
+
+Both runs with the updated server kept the phone selected without another subscription or manual toggle. A registered SIP peer called it after each reload. For a second call on each client, the lab closed only that phone's WebSocket while it rang. Android removed the alert, then showed a single alert after reconnecting. The new connection received the original invitation and deadline exactly once. Each call had one answer and one media negotiation. No media flowed before answer.
+
+All four calls had 5.75 continuous seconds of 440 Hz at Android playback and 6.50 seconds of 997 Hz from its virtual microphone at the SIP peer. Both endpoints used local TURN over UDP. The capture showed no SRTP sequence gaps. All calls completed BYE and 200 OK, closed both TURN allocations, released the Android call service and notification, and left all 21 PBX resource counters at zero. Directory identities stayed intact.
+
+The lab used Home Assistant 2026.11.1 and an Android 17 Google Play emulator. The [previous client](https://github.com/n-IA-hane/android/tree/c122d09076c827b442be259a0d335156495e39e9) also resumed after a ten-second interruption. These runs do not reproduce a second login while the old socket is still open, overlap with Telecom teardown, or a phone clock ten seconds ahead. Clocks were unchanged. No physical device or external push service was involved.

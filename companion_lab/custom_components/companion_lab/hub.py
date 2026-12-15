@@ -51,6 +51,18 @@ class Binding:
     connection: websocket_api.ActiveConnection | None = None
     subscription: int = 0
     grace: asyncio.TimerHandle | None = None
+    suspended: bool = False
+    wake: Callable[[dict[str, Any]], None] | None = field(default=None, repr=False)
+    unwatch: Callable[[], None] | None = field(default=None, repr=False)
+
+    def hello(self) -> dict[str, Any]:
+        """Describe this registration without exposing the login or webhook."""
+        return {
+            "type": "hello",
+            "version": VERSION,
+            "capabilities": list(self.target.capabilities),
+            "binding_id": self.id,
+        }
 
     def send(self, message: dict[str, Any]) -> None:
         """Send on the negotiated subscription only."""
@@ -103,14 +115,18 @@ class Hub:
             raise Unavailable
         return matches[0]
 
-    def _valid(self, binding: Binding) -> bool:
-        if binding.connection and not binding.connection.user.is_active:
+    def _authorized(self, binding: Binding) -> bool:
+        login = self.hass.auth.async_get_refresh_token(binding.token_id)
+        if (
+            not login
+            or not login.user.is_active
+            or login.user.id != binding.target.user_id
+        ):
             return False
         entry = self.hass.config_entries.async_get_entry(binding.registration)
         if (
             not entry
             or entry.disabled_by
-            or entry.state is not ConfigEntryState.LOADED
             or entry.data.get("webhook_id") != binding.webhook
             or entry.data.get("user_id") != binding.target.user_id
         ):
@@ -124,15 +140,24 @@ class Hub:
 
     @callback
     def _changed(self, change: ConfigEntryChange, entry: ConfigEntry) -> None:
-        if entry.domain == "mobile_app":
-            for binding in tuple(self._bindings.values()):
-                if binding.registration == entry.entry_id and not self._valid(binding):
-                    self._forget(binding, "revoked")
+        if entry.domain != "mobile_app":
+            return
+        for link in tuple(self._bindings.values()):
+            if link.registration != entry.entry_id:
+                continue
+            if change is ConfigEntryChange.REMOVED or not self._authorized(link):
+                self._forget(link, "revoked")
+                continue
+            # Reload changes the entry state without changing the app login.
+            suspended = entry.state is not ConfigEntryState.LOADED
+            if link.suspended != suspended:
+                link.suspended = suspended
+                self._announce(link.target.device_id)
 
     @callback
     def _device_changed(self, event: Event) -> None:
         link = self._bindings.get(event.data["device_id"])
-        if link and not self._valid(link):
+        if link and not self._authorized(link):
             self._forget(link, "revoked")
 
     @callback
@@ -155,7 +180,13 @@ class Hub:
         link = self._bindings.get(device_id)
         if not link or capability not in link.target.capabilities:
             return None
-        if link.connection or (capability == "calls.audio" and link.grace):
+        if link.suspended and not (
+            capability == "calls.audio" and device_id in self._calls
+        ):
+            return None
+        if link.connection or (
+            capability == "calls.audio" and (link.grace or link.wake is not None)
+        ):
             return link.target
         return None
 
@@ -167,11 +198,55 @@ class Hub:
             if (item := self.target(key, capability))
         }
 
+    def _clear_wake(self, link: Binding) -> None:
+        link.wake = None
+        if link.unwatch:
+            # Auth may still be iterating its revocation callbacks.
+            self.loop.call_soon(link.unwatch)
+            link.unwatch = None
+
+    def attach_wake(
+        self, device_id: str, binding_id: str, enqueue: Callable[[dict[str, Any]], None]
+    ) -> Callable[[], None]:
+        """Let a trusted adapter retain a consented route beyond socket loss.
+
+        Only the adapter owns delivery tokens. Enqueue must be nonblocking and
+        must never accept ordinary notification commands or a destination URL.
+        """
+        link = self._bindings.get(device_id)
+        if (
+            not link
+            or link.id != binding_id
+            or not link.connection
+            or link.suspended
+            or "calls.audio" not in link.target.capabilities
+            or not self._authorized(link)
+        ):
+            raise Unavailable
+        self._clear_wake(link)
+        link.wake = enqueue
+        watch = link.unwatch = self.hass.auth.async_register_revoke_token_callback(
+            link.token_id, lambda: self._forget(link, "revoked")
+        )
+
+        @callback
+        def detach() -> None:
+            if link.unwatch is not watch:
+                return
+            self._clear_wake(link)
+            if link.connection is None and not link.grace:
+                self._forget(link, "revoked")
+
+        return detach
+
     def _forget(self, link: Binding, reason: str) -> None:
         key = link.target.device_id
         if self._bindings.get(key) is not link:
             return
         del self._bindings[key]
+        self._clear_wake(link)
+        if link.connection:
+            link.connection.subscriptions.pop(link.subscription, None)
         if link.grace:
             link.grace.cancel()
         if call := self._calls.get(key):
@@ -199,16 +274,26 @@ class Hub:
         if any(other.connection is connection for other in self._bindings.values()):
             raise Unavailable
         target = Target(key, user.id, name, caps)
+        if link and link.connection:
+            # The replacement can arrive before TCP reports the old socket lost.
+            # Only a ring can move. A negotiated media session belongs to its socket.
+            call = self._calls.get(key)
+            if call and (call.state != "ringing" or "calls.audio" not in caps):
+                self._forget(link, "revoked")
+                link = None
+            else:
+                link.connection.subscriptions.pop(link.subscription, None)
         if link is None:
             link = self._bindings[key] = Binding(
                 target, registration, webhook, connection.refresh_token_id
             )
-        elif link.connection is not None:
-            raise Unavailable
         if link.grace:
             link.grace.cancel()
             link.grace = None
+        if "calls.audio" not in caps:
+            self._clear_wake(link)
         link.connection, link.subscription, link.target = connection, msg["id"], target
+        link.suspended = False
 
         @callback
         def disconnect() -> None:
@@ -225,15 +310,17 @@ class Hub:
             call = self._calls.get(key)
             if call and call.state == "ringing":
                 link.grace = self.loop.call_later(
-                    RECONNECT_SECONDS, self._forget, link, "failed"
+                    RECONNECT_SECONDS, call.stop, "failed"
                 )
-            else:
+            elif link.wake is None:
                 self._forget(link, "failed")
+            elif call:
+                call.stop("failed")
 
         connection.subscriptions[msg["id"]] = disconnect
         accepted = {"version": VERSION, "capabilities": list(caps)}
         connection.send_result(msg["id"], accepted)
-        link.send({"type": "hello", **accepted, "binding_id": link.id})
+        link.send(link.hello())
         self._announce(key)
         if call := self._calls.get(key):
             if (
@@ -250,10 +337,14 @@ class Hub:
         link = self._bindings.get(device_id)
         if (
             not link
-            or not link.connection
+            or not (
+                link.connection
+                or (capability == "calls.audio" and link.wake is not None)
+            )
             or capability not in link.target.capabilities
             or link.target.user_id != user_id
-            or not self._valid(link)
+            or link.suspended
+            or not self._authorized(link)
         ):
             raise Unavailable
         return link
@@ -285,7 +376,17 @@ class Hub:
             self, link, caller, timeout, provider
         )
         try:
-            link.send(call.start_message())
+            if link.connection:
+                link.send(call.start_message())
+            elif link.wake is not None:
+                link.wake(
+                    {
+                        "hello": link.hello(),
+                        "start": call.start_message(),
+                        "state": call.state,
+                        "remaining_ms": call.describe()["remaining_ms"],
+                    }
+                )
         except Exception:
             call.stop("failed")
             raise
@@ -296,15 +397,22 @@ class Hub:
         key = call.binding.target.device_id
         if self._calls.get(key) is call:
             del self._calls[key]
-            if call.binding.grace:
-                self._forget(call.binding, "failed")
+            link = call.binding
+            if link.grace:
+                link.grace.cancel()
+                link.grace = None
+                if link.wake is None:
+                    self._forget(link, "failed")
+                    return
+            if link.suspended:
+                self._announce(key)
 
     def resolve(
         self, connection: websocket_api.ActiveConnection, invitation_id: str
     ) -> Invitation:
         """Find a live invitation belonging to this authenticated subscription."""
         for link in self._bindings.values():
-            if link.connection is connection and self._valid(link):
+            if link.connection is connection and self._authorized(link):
                 call = self._calls.get(link.target.device_id)
                 if call and call.binding is link and call.id == invitation_id:
                     return call
@@ -316,6 +424,7 @@ class Hub:
             unsubscribe()
         self._unsubscribe.clear()
         for link in tuple(self._bindings.values()):
+            self._clear_wake(link)
             if link.grace:
                 link.grace.cancel()
             if link.connection:

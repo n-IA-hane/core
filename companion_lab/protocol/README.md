@@ -86,15 +86,23 @@ A late command cannot reopen a closed invitation.
 
 ### Failure and recovery
 
-- A provider chooses a ringing timeout of up to 90 seconds. The HA event loop's
-  monotonic clock enforces it. The absolute deadline is for rejecting stale
-  delivery. A phone 1.3 seconds behind HA can see 91.3 seconds on a fresh
-  invitation. It still checks `get`. Its local timer uses the shortest of the
-  remaining server budget, time to expiry and 90 seconds.
-- A disconnected WebSocket has up to 15 seconds to resume a ringing invitation
-  on the same login. The original expiry still applies. An explicit unsubscribe
-  withdraws consent immediately. Media setup and active calls end on disconnect.
-  After a server restart, a previous ID is unknown. A client must resubscribe.
+- The server's monotonic clock enforces the ringing budget, up to 90 seconds.
+  On the authenticated socket, the client validates the timestamp's format and
+  asks HA for `remaining_ms`. A phone ten seconds ahead can still receive an
+  eight-second call. Start the local countdown at the monotonic time of the
+  request and deduct the round trip. A replay can only shorten this deadline.
+  An unsolicited wake still requires a future absolute expiry.
+- Reloading Mobile App suspends new invitations until the same registration
+  loads again. The existing subscription survives. Removing or disabling the
+  device, changing its owner or rotating its webhook withdraws access.
+- If the replacement socket arrives first, the same authorized login may take
+  over its own registration. The old subscription loses control immediately.
+  Close and unsubscribe callbacks from that socket cannot remove its replacement.
+- After socket loss, a ringing phone has up to 15 seconds to rejoin with the
+  same login. The same invitation ID and deadline are replayed. Android waits
+  for the retiring Telecom presentation before presenting the replacement.
+  Media setup and active calls end on disconnect. An explicit unsubscribe
+  revokes the route immediately. Server restart retires all invitation IDs.
 - Duplicate starts show one call. An end received before a start suppresses the
   stale start. Clear the decline, answer and notification controls at teardown.
   One active installation can be busy while other devices remain available.
@@ -133,11 +141,26 @@ A future video capability should negotiate send and receive separately.
 
 ## Delivery when the app is suspended
 
-The live lab uses only the established WebSocket. The [wake simulator](https://github.com/n-IA-hane/mobile-apps-fcm-push/tree/lab/companion-calls/companion_lab)
-uses synthetic references to test a possible second route. It sends nothing.
-A future delivery service needs a stable registration, authorized tokens per
-installation, rotation, revocation, deduplication and separate rate limits.
-The lab's in-memory binding cannot route a cold start on its own.
+The shipped test clients use their authenticated WebSocket. A trusted delivery
+adapter can explicitly attach a wake route to a live, authorized installation
+with `detach = hub.attach_wake(device_id, binding_id, enqueue)`. Use the binding
+returned by that installation's authenticated `hello`. The adapter must obtain
+the user's consent and own the delivery token. There is no public token setter.
+
+While the socket is open, it receives the invitation directly. After socket
+loss, an enrolled installation remains eligible for calls only. A single
+synchronous, nonblocking `enqueue` receives the [wake simulator](https://github.com/n-IA-hane/mobile-apps-fcm-push/tree/lab/companion-calls/companion_lab)
+snapshot with `hello`, `start`, `state` and `remaining_ms`. The adapter must drop
+expired or withdrawn work before delivery. Only the original HA login can
+reconnect and fetch the caller. A late cleanup from a previous adapter cannot
+detach its successor. Call `detach()` when consent or the token is withdrawn.
+
+The registration survives app socket loss in memory. Logout, an explicit
+unsubscribe, removal or replacement of the registration and server shutdown
+revoke it. A production delivery service still needs secure token storage,
+re-enrollment after a server restart, rate limits and physical validation.
+The included tests use a local queue and synthetic token references. They
+never contact Apple or Google.
 
 On Android a future high-priority data message should wake only for a visible
 incoming call. The [Android app](https://github.com/n-IA-hane/android/tree/lab/companion-calls)
