@@ -162,10 +162,11 @@ re-enrollment after a server restart, rate limits and physical validation.
 The included tests use a local queue and synthetic token references. They
 never contact Apple or Google.
 
-On Android a future high-priority data message should wake only for a visible
-incoming call. The [Android app](https://github.com/n-IA-hane/android/tree/lab/companion-calls)
-uses the system call channel and the native WebRTC module. Google delivery is
-outside the tested path.
+An opt-in private [Android build](https://github.com/n-IA-hane/android/tree/lab/companion-calls)
+can use an urgent FCM data message to resume its existing HA connection.
+The client checks the registration and deadline before requesting a reconnect.
+Only the authenticated invitation starts ringing. The [delivery trial](../ANDROID17-FCM.md)
+used a separate sender and kept the Android process alive.
 
 On iOS the [Swift prototype](https://github.com/n-IA-hane/iOS/tree/lab/companion-calls/companion_lab)
 uses a separate PushKit registration. Report a mandatory incoming call to

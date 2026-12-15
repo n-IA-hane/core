@@ -25,8 +25,8 @@ and decides who gets the call.
                           │
             ┌─────────────┴──────────────┐
             │                            │
-      Live HA socket              Simulated wake
-            │                      FCM / APNs
+      Live HA socket              Optional wake
+            │                   FCM / APNs demo
             │                            ┊
             └─────────────┬──────────────┘
                   ┌───────┴────────┐
@@ -51,7 +51,7 @@ proposal for [discussion 5974](https://github.com/orgs/home-assistant/discussion
 | [Demo doorbell](custom_components/companion_lab_demo) | Send a test message, ring one or more phones and hear your own voice. Runs locally without a phone account. |
 | [Android](https://github.com/n-IA-hane/android/blob/lab/companion-calls/docs/companion-calls.md) | Opt in per server. Answer through Android Telecom and talk over native WebRTC. |
 | [iOS](https://github.com/n-IA-hane/iOS/tree/lab/companion-calls/companion_lab) | Exercise the portable Swift controller and inspect the CallKit and PushKit adapters. App wiring, signing and physical testing remain open. |
-| [Wake simulator](https://github.com/n-IA-hane/mobile-apps-fcm-push/tree/lab/companion-calls/companion_lab) | Build and reject synthetic FCM and APNs payloads offline. It has no production route. |
+| [Wake messages](https://github.com/n-IA-hane/mobile-apps-fcm-push/tree/lab/companion-calls/companion_lab) | Check Android and iOS payloads offline. A separate private sender exercised Google delivery. No production service is deployed. |
 | [VoIP Stack](https://github.com/n-IA-hane/esphome-intercom/tree/dev/tools/companion_lab) | Share an extension with existing SIP, ESP and dashboard clients. The phone needs no SIP credentials. |
 
 ## Try a call without a PBX
@@ -133,14 +133,16 @@ A negotiated conversation ends when its connection is lost.
 If the phone was already asleep when the call started, a trusted adapter can
 queue a wake through [an opt-in registration](protocol/README.md). The phone
 must reconnect to retrieve the caller's name or answer. The registration
-lives in memory until revoked or HA restarts. The lab tests this with an
-offline simulator. For the Android walkthrough keep the connection open.
+lives in memory until revoked or HA restarts. The standard walkthrough uses an
+open connection. We tested the optional wake path with a private sender.
 
 ## Measurements
 
 The [Android 17 lab report](ANDROID17.md) follows the same incoming call through
-a forced TURN route, the delayed-start case and a full hangup. It separates the
-measurements from physical phone and cloud tests that are still open.
+a forced TURN route, the delayed-start case and a full hangup. In a separate
+[Firebase trial](ANDROID17-FCM.md), the emulator received four real Google
+messages, including one in deep Doze. Telecom reported ringing while the
+display stayed off. We unlocked the emulator to answer.
 
 ## Review and reproduce
 

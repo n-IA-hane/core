@@ -83,8 +83,9 @@ Changes to the wire format should start with a failing vector.
 The [VoIP Stack tests](https://github.com/n-IA-hane/esphome-intercom/tree/dev/tools/companion_lab)
 exercise that provider's own decision when a browser or SIP phone answers first.
 
-The cloud relay experiment is offline. It cannot verify delivery in Doze,
-on cellular networks or after process death. The portable Swift suite uses a
+The shared fixtures run offline. A separate [Google delivery test](ANDROID17-FCM.md)
+covered Doze on Android 17. Tests on a cellular network and after process
+death remain open. The portable Swift suite uses a
 substitute for system calls and media. Check the Apple adapters with Xcode,
 the correct entitlements, a real iPhone and a registered PushKit token before
 relying on them. Test a late wake after a desk phone has already answered
