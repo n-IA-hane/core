@@ -1,0 +1,43 @@
+{
+  "now_ms": 1800000000000,
+  "hello": {
+    "type": "hello",
+    "version": 1,
+    "capabilities": ["notify", "calls.audio"],
+    "binding_id": "4ea1d676-42f3-4228-9d65-fb1b8c5bb297"
+  },
+  "start": {
+    "type": "call",
+    "kind": "start",
+    "invitation_id": "70ee83c0-00e7-459a-a28b-48dee5fe16c3",
+    "expires_at_ms": 1800000025000
+  },
+  "wake": {
+    "type": "call",
+    "kind": "start",
+    "invitation_id": "70ee83c0-00e7-459a-a28b-48dee5fe16c3",
+    "expires_at_ms": 1800000025000,
+    "binding_id": "4ea1d676-42f3-4228-9d65-fb1b8c5bb297",
+    "version": 1
+  },
+  "end": {
+    "type": "call",
+    "kind": "end",
+    "invitation_id": "70ee83c0-00e7-459a-a28b-48dee5fe16c3",
+    "reason": "answered_elsewhere"
+  },
+  "traces": [
+    {
+      "events": ["start", "start", "end"],
+      "presentations": 1,
+      "ringing": false
+    },
+    { "events": ["end", "start"], "presentations": 0, "ringing": false },
+    {
+      "events": ["start", "end", "end", "start"],
+      "presentations": 1,
+      "ringing": false
+    },
+    { "events": ["start", "start"], "presentations": 1, "ringing": true }
+  ]
+}

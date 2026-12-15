@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Companion Lab v1 payloads inside the Home Assistant WebSocket envelope",
+  "oneOf": [
+    { "$ref": "#/$defs/subscribe" },
+    { "$ref": "#/$defs/accepted" },
+    { "$ref": "#/$defs/hello" },
+    { "$ref": "#/$defs/notification" },
+    { "$ref": "#/$defs/start" },
+    { "$ref": "#/$defs/wake" },
+    { "$ref": "#/$defs/end" },
+    { "$ref": "#/$defs/command" },
+    { "$ref": "#/$defs/description" },
+    { "$ref": "#/$defs/answer" },
+    { "$ref": "#/$defs/empty" }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "maxLength": 36
+    },
+    "subscribe": {
+      "type": "object",
+      "required": ["type", "webhook_id", "versions", "capabilities"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "companion_lab/subscribe" },
+        "webhook_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "versions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": { "type": "integer", "minimum": 1 }
+        },
+        "capabilities": {
+          "type": "array",
+          "maxItems": 32,
+          "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+        }
+      }
+    },
+    "accepted": {
+      "type": "object",
+      "required": ["version", "capabilities"],
+      "properties": {
+        "version": { "const": 1 },
+        "capabilities": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["notify", "calls.audio"] }
+        }
+      },
+      "maxProperties": 2
+    },
+    "hello": {
+      "type": "object",
+      "required": ["type", "binding_id", "version", "capabilities"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "hello" },
+        "binding_id": { "$ref": "#/$defs/uuid" },
+        "version": { "const": 1 },
+        "capabilities": { "$ref": "#/$defs/accepted/properties/capabilities" }
+      }
+    },
+    "notification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "message"],
+      "properties": {
+        "type": { "const": "notification" },
+        "message": { "type": "string", "minLength": 1, "maxLength": 256 }
+      }
+    },
+    "ring": {
+      "type": "object",
+      "required": ["type", "kind", "invitation_id", "expires_at_ms"],
+      "properties": {
+        "type": { "const": "call" },
+        "kind": { "const": "start" },
+        "invitation_id": { "$ref": "#/$defs/uuid" },
+        "expires_at_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "start": {
+      "$ref": "#/$defs/ring",
+      "unevaluatedProperties": false
+    },
+    "wake": {
+      "$ref": "#/$defs/ring",
+      "required": ["binding_id", "version"],
+      "properties": {
+        "binding_id": { "$ref": "#/$defs/uuid" },
+        "version": { "const": 1 }
+      },
+      "unevaluatedProperties": false
+    },
+    "end": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "kind", "invitation_id", "reason"],
+      "properties": {
+        "type": { "const": "call" },
+        "kind": { "const": "end" },
+        "invitation_id": { "$ref": "#/$defs/uuid" },
+        "reason": {
+          "enum": [
+            "answered_elsewhere",
+            "cancelled",
+            "expired",
+            "declined",
+            "busy",
+            "failed",
+            "hangup",
+            "revoked"
+          ]
+        }
+      }
+    },
+    "command": {
+      "type": "object",
+      "required": ["type", "invitation_id", "action"],
+      "properties": {
+        "type": { "const": "companion_lab/call" },
+        "invitation_id": { "$ref": "#/$defs/uuid" }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "action": {
+              "enum": ["get", "answer", "decline", "busy", "ready", "hangup"]
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": { "const": "offer" },
+            "sdp": { "type": "string", "minLength": 1, "maxLength": 65536 }
+          },
+          "required": ["sdp"]
+        },
+        {
+          "properties": {
+            "action": { "const": "candidate" },
+            "candidate": { "type": "string", "maxLength": 1024 },
+            "sdpMid": { "type": ["string", "null"], "maxLength": 64 },
+            "sdpMLineIndex": { "enum": [0, null] }
+          },
+          "required": ["candidate"]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "description": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["invitation_id", "caller", "remaining_ms", "state"],
+      "properties": {
+        "invitation_id": { "$ref": "#/$defs/uuid" },
+        "caller": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "remaining_ms": { "type": "integer", "minimum": 0, "maximum": 90000 },
+        "state": { "enum": ["ringing", "connecting", "active", "ended"] }
+      }
+    },
+    "answer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "sdp"],
+      "properties": {
+        "type": { "const": "answer" },
+        "sdp": { "type": "string", "minLength": 1, "maxLength": 65536 }
+      }
+    },
+    "empty": { "type": "object", "maxProperties": 0 }
+  }
+}

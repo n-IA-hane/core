@@ -1,0 +1,27 @@
+notice:
+  name: Send a test notice
+  description: Show a local test message on subscribed devices.
+  fields:
+    device_ids:
+      name: Devices
+      required: true
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+          multiple: true
+ring:
+  name: Ring the demo doorbell
+  description: Ring for 30 seconds. The first phone to connect hears its own voice. Use headphones.
+  fields:
+    device_ids:
+      name: Phones
+      required: true
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+          multiple: true
+cancel:
+  name: Stop the demo doorbell
+  description: End the current test call on every phone.

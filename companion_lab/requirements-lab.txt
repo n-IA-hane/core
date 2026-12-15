@@ -1,0 +1,9 @@
+# The test plugin must match the Home Assistant source revision.
+homeassistant==2026.12.2
+pytest-homeassistant[bluetooth] @ git+https://github.com/home-assistant/core.git@9bb855bb1b7c3ac0427c71e3f6a77af9b6a27dcd#subdirectory=packages/pytest-homeassistant
+aiortc==1.17.2
+av==19.0.2
+numpy==2.3.2
+jsonschema==4.26.0
+PyNaCl==1.6.2
+PyTurboJPEG==1.8.3
