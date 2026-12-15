@@ -106,10 +106,10 @@ the end to CallKit once.
 | HA reason | CallKit end reason |
 | --- | --- |
 | `answered_elsewhere` | `.answeredElsewhere` |
-| `declined_elsewhere` | `.declinedElsewhere` |
-| `cancelled` | `.remoteEnded` |
-| `timeout` | `.unanswered` |
-| Anything else, including `failed`, `declined`, `busy`, `hangup` and `revoked` | `.failed` |
+| `declined_elsewhere` or `declined` | `.declinedElsewhere` |
+| `cancelled` or `hangup` | `.remoteEnded` |
+| `timeout` or legacy `expired` | `.unanswered` |
+| Anything else, including `failed`, `busy` and `revoked` | `.failed` |
 
 The [late wake tests](../checks/test_wake.py) cover the original login, a
 different phone, revocation and expiry. Once the retention window closes, HA
