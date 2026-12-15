@@ -12,15 +12,15 @@ per server. A phone uses its Home Assistant login and can receive calls from
 different providers without SIP credentials. The existing Mobile App integration
 and the official push service stay unchanged.
 
-## Watch a phone reconnect
+## Start with the local doorbell
 
-[![Android 17 emulator receiving an incoming doorbell call after reconnecting to Home Assistant](demo/android-firebase.gif)](demo/android-firebase.mp4?raw=true)
+[![The Home Assistant demo doorbell rings an Android phone and returns the microphone audio over the LAN](demo/doorbell-echo.gif)](demo/doorbell-echo.mp4?raw=true)
 
-[Play the 28-second MP4](demo/android-firebase.mp4?raw=true) · [Read the transcript and timing notes](demo/README.md#an-incoming-call-with-the-screen-off)
+[Play the local recording · 22 seconds](demo/doorbell-echo.mp4?raw=true) · [Watch the Firebase wake test · 28 seconds](demo/README.md#an-incoming-call-with-the-screen-off)
 
-The screen recording above used a private Firebase project. Android Telecom
-rang with the display off. We pressed Power, unlocked and answered. You can
-try the local path below without setting up a PBX or a cloud sender.
+The local call above worked with internet access disabled. To try it, use
+the **Android lab branch** linked below. The Companion Phone APK in the
+original discussion speaks a different protocol.
 
 ## Try a call without a PBX
 
@@ -48,8 +48,6 @@ The demo rings for 30 seconds. Use headphones to avoid feedback.
 
 2. Follow the [Android build and installation steps](https://github.com/n-IA-hane/android/blob/lab/companion-calls/docs/companion-calls.md#build-and-install-the-minimal-app)
    in a separate test profile. The minimal build needs no Firebase project.
-   The earlier Companion Phone APK linked in the opening discussion uses a
-   different interface.
 3. Add your test server in Companion. On that trusted server, enable
    **Remotely control app & device** under **Security**. Open **Persistent
    connection**, choose **Always** and enable **Incoming calls**. Allow

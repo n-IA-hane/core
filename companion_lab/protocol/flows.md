@@ -97,7 +97,7 @@ A phone can decline its own invitation without cancelling the other phones. If t
 | After wake delivery, before the app reconnects | HA has retired the invitation. A late `get` or `answer` returns `not_found`. |
 | While the app is connected | The app receives `kind: end` with the specific reason. |
 
-The middle case is the open design question. The [late wake test](../checks/test_wake.py) covers cancellation, expiry and another device answering. All three are indistinguishable after the invitation is retired. A future interface could retain just the reason briefly, scoped to the same authorized installation. That would let CallKit distinguish an answer elsewhere from a caller cancellation without reviving the call.
+The middle case is the open design question for CallKit. If it has already reported an incoming call and the server has retired it before the app reconnects, how should the app dismiss that call? The [late wake test](../checks/test_wake.py) covers cancellation, expiry and another device answering. All three are indistinguishable after the invitation is retired. A future interface could retain just the reason briefly, scoped to the same authorized installation. That would let CallKit distinguish an answer elsewhere from a caller cancellation without reviving the call.
 
 ## What changes on iOS?
 
