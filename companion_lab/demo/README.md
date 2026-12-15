@@ -72,9 +72,24 @@ calls. The cloud test used a private delivery adapter and sender.
 Both recordings used Home Assistant 2026.11.1 and the same [private Android
 debug build](https://github.com/n-IA-hane/android/commit/4b94920bbe4c52eb4a3a3aed982bd38628c810cf).
 Its Firebase resources and signing keys stay private. The local doorbell
-used only the open
-HA connection for call signaling. The [minimal Android build](https://github.com/n-IA-hane/android/blob/lab/companion-calls/docs/companion-calls.md#build-and-install-the-minimal-app)
-uses the same local call code and needs no Firebase configuration of your own.
+used only the open HA connection for call signaling.
+
+### Can I reproduce the local call with the minimal build?
+
+Yes. In a separate run we built [Android revision 1bd9985a3](https://github.com/n-IA-hane/android/commit/1bd9985a3879b244843e129a7085fa9c03793b3b)
+with the repository's mock configuration and installed it on the x86_64
+Android 17 emulator. Follow the [minimal build instructions](https://github.com/n-IA-hane/android/blob/lab/companion-calls/docs/companion-calls.md#build-and-install-the-minimal-app)
+and [server setup](../README.md#try-a-call-without-a-pbx). No Firebase project
+is required for this path.
+
+With only the lab and demo custom integrations loaded, the phone registered
+without a cloud push URL or token. All three actions used one HA WebSocket.
+
+- `notice` displayed **Companion Lab is connected**.
+- `ring` followed by `cancel` cleared the alert before any audio session.
+- A second `ring` followed by Answer returned all three test tones in order.
+  We observed gaps in tone detection. Hangup closed the direct WebRTC
+  socket and released the Android call service.
 
 The [server-side tests](../VERIFY.md) run without Android hardware. The
 [Swift package](https://github.com/n-IA-hane/iOS/tree/lab/companion-calls/companion_lab)
