@@ -2,6 +2,7 @@
 
 import asyncio
 from typing import Any
+from uuid import uuid4
 
 from aiortc import (
     AudioStreamTrack,
@@ -36,11 +37,12 @@ class Doorbell:
         if self.legs:
             raise ServiceValidationError("The demo doorbell is busy")
         targets = self.hub.targets("calls.audio")
+        call_id = uuid4()
         for device_id in dict.fromkeys(devices):
             if target := targets.get(device_id):
                 leg = Echo(self)
                 invitation = self.hub.ring(
-                    device_id, target.user_id, "Demo doorbell", 30, leg
+                    device_id, target.user_id, "Demo doorbell", 30, leg, call_id=call_id
                 )
                 if invitation:
                     self.legs[leg] = invitation

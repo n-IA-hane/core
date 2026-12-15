@@ -67,9 +67,10 @@ before any audio is involved. A `notify`-only client cannot receive calls.
 The current Android lab build requires both `notify` and `calls.audio` in the reply.
 The server can negotiate a smaller common set with a different client.
 
-A `calls.audio` subscriber can receive `start` and `end` events. Every participant
-has its own random UUID, even when two phones share a number. The provider keeps
-its own call ID private. Addresses, credentials, SIP details and session
+A `calls.audio` subscriber can receive `start` and `end` events. All invited phones
+can share one opaque UUIDv4 in the existing `invitation_id` field. The server
+uses the authenticated subscription to select that phone's participant. The
+provider keeps its internal call ID private. Addresses, credentials, SIP details and session
 descriptions stay out of both events.
 
 | Request action | Result | Provider effect |
@@ -83,11 +84,35 @@ descriptions stay out of both events.
 | `hangup` | `ended` | Stop preparing or end the connected call through its provider. |
 
 Send actions as `companion_lab/call` with the invitation ID on the same connection.
-A description includes `invitation_id`, `state`, `remaining_ms` and `caller`. A terminal
-event may precede the result of the command that caused it. Unknown or revoked
-invitations return `not_found`. Out-of-order actions return `invalid_state`.
+A live description includes `invitation_id`, `state`, `remaining_ms` and `caller`. A terminal
+event may precede the result of the command that caused it. Unknown, expired or
+unauthorized references return `not_found`. Out-of-order actions return `invalid_state`.
 Repeated Answer while connecting and Ready while active are idempotent.
 A late command cannot reopen a closed invitation.
+
+### Resume or answer after the call ends
+
+A late `get` (resume) or `answer` (accept) succeeds with just this result,
+including when another phone wins while an answer is pending.
+
+```json
+{"state": "ended", "reason": "answered_elsewhere"}
+```
+
+The live `kind: end` event carries the same reason. Neither path sends another
+push or starts media. Providers can signal `declined_elsewhere` when a decline
+ends the call for everyone. A local `decline` only withdraws one phone.
+The [CallKit table](flows.md#4-the-call-ends-while-the-app-reconnects) covers
+all reasons. Clients must handle a terminal result before reading caller fields.
+
+The in-memory record is keyed by call UUID. Each invited participant has its
+own outcome so that an active winner and a dismissed phone can coexist. Each
+outcome contains a reason, a monotonic expiry and a fingerprint of the original
+registration, device, user, login and webhook. It contains no caller or media.
+The server rechecks the authorized `calls.audio` subscription at lookup. The
+window lasts the configured ring duration plus 60 seconds after the participant
+ends, up to 150 seconds. Reads never extend it. An explicit unsubscribe or
+revocation removes access. A server restart clears all records.
 
 ### Failure and recovery
 
@@ -114,8 +139,8 @@ A late command cannot reopen a closed invitation.
 - Setup has a 25-second budget. Each provider operation is bounded to 15 seconds.
   A cancellation interrupts an outstanding negotiation. After detaching the
   participant, close the peer and release any reserved media resources.
-- Terminal reasons are `answered_elsewhere`, `cancelled`, `expired`, `declined`,
-  `busy`, `failed`, `hangup` and `revoked`. A receiver never reopens a terminal call.
+- Ring expiry is `timeout`. Setup failure is `failed`. A revoked subscription
+  can receive a final `revoked` event but cannot retrieve a retained result.
 
 ## Implement a provider
 
@@ -126,8 +151,10 @@ See the [Python interface](../custom_components/companion_lab/calls.py) and the
    provider chooses the permitted targets. Capability discovery alone grants
    no permission to call another user's phone.
 2. Get the hub from `hass.data["companion_lab"]`, check `hub.targets("calls.audio")`
-   and call `hub.ring(device_id, user_id, caller, timeout, participant)` once per
-   recipient. An unavailable or busy phone returns `None`.
+   and generate a fresh `call_id = uuid4()` once per call. Pass that same UUID
+   to `hub.ring(device_id, user_id, caller, timeout, participant, call_id=call_id)`
+   for each recipient. Omitting it generates a fresh UUID for a single offer.
+   An unavailable or busy phone returns `None`.
 3. Prepare one participant on `async_answer`. Supply an SDP answer in `async_offer`
    and handle trickle ICE in `async_candidate`. Start the microphone muted.
 4. Return true from `async_ready` only after a connected participant wins your

@@ -14,7 +14,7 @@ python -m pytest -q
 ## Watch one call race in a test
 
 Run this one case after installation. Two local WebRTC peers answer the same
-call from the demo provider, each with its own invitation ID. The
+call from the demo provider, both with the same opaque invitation ID. The
 test verifies that only one peer receives audio and the other sees
 `answered_elsewhere`.
 
@@ -23,7 +23,8 @@ python -m pytest -q checks/test_calls.py::test_two_devices_ready_together_no_sip
 ```
 
 To check the case where a wake arrives after another device answered, run
-the following test. A late `get` and a late `answer` both return `not_found`.
+the following test. A late `get` and a late `answer` both return `ended` with
+`answered_elsewhere` and no caller information.
 No second push is sent.
 
 ```sh
@@ -57,7 +58,13 @@ in for mobile devices. No physical phone is needed for this test.
 
 ## What passed
 
-On December 15, 2026 we ran all 40 server checks on Home Assistant 2026.11.1,
+With retained outcomes, all 44 server checks passed on the Core development
+revision linked below. The two WebRTC peers use one shared call ID. The
+loser can still retrieve `answered_elsewhere` after the winner hangs up.
+The late wake checks include a new login, an uninvited sibling phone,
+unsubscribe, redial, timer cleanup and shutdown.
+
+Before adding retained outcomes, we ran 40 server checks on December 15, 2026 on Home Assistant 2026.11.1,
 2026.12.2 and [Core development revision a92a7a3](https://github.com/home-assistant/core/commit/a92a7a3f08653b1262b854cb13d3a587447e3408).
 The pinned environment above uses 2026.12.2. We installed its dependencies
 from scratch and repeated both selected checks.

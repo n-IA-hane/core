@@ -131,13 +131,15 @@ a forced TURN route, the delayed-start case and a full hangup. In a separate
 messages, including one in deep Doze. Telecom reported ringing while the
 display stayed off. We unlocked the emulator to answer.
 
-## Where feedback would help
+## When a phone wakes late
 
-If another phone answers while an app is reconnecting, the invitation has
-already gone away. The app can tell it should stop ringing but can no longer
-distinguish a cancellation from an answer elsewhere. Could an authenticated
-receiver retrieve just the end reason for a short time?
-[See the timing cases and the iOS trade-off](protocol/flows.md#4-the-call-ends-while-the-app-reconnects).
+Someone answers on the tablet while the phone reconnects. The phone can now
+learn that another device answered, even after the live invitation is gone.
+Following [FRHOME's suggestion](https://github.com/orgs/home-assistant/discussions/5974#discussioncomment-20428941),
+the server keeps the result for the ring timeout plus 60 seconds. In the demo
+that gives the phone 90 seconds after the invitation ends. Only an invited
+phone on the original login can retrieve its result.
+[Follow the late wake and CallKit sequence](protocol/flows.md#4-the-call-ends-while-the-app-reconnects).
 
 ## Review and reproduce
 

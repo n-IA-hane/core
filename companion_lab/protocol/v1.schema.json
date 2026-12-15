@@ -9,6 +9,7 @@
     { "$ref": "#/$defs/start" },
     { "$ref": "#/$defs/wake" },
     { "$ref": "#/$defs/end" },
+    { "$ref": "#/$defs/ended" },
     { "$ref": "#/$defs/command" },
     { "$ref": "#/$defs/description" },
     { "$ref": "#/$defs/answer" },
@@ -113,7 +114,8 @@
           "enum": [
             "answered_elsewhere",
             "cancelled",
-            "expired",
+            "timeout",
+            "declined_elsewhere",
             "declined",
             "busy",
             "failed",
@@ -121,6 +123,15 @@
             "revoked"
           ]
         }
+      }
+    },
+    "ended": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "reason"],
+      "properties": {
+        "state": { "const": "ended" },
+        "reason": { "$ref": "#/$defs/end/properties/reason" }
       }
     },
     "command": {
@@ -165,7 +176,7 @@
         "invitation_id": { "$ref": "#/$defs/uuid" },
         "caller": { "type": "string", "minLength": 1, "maxLength": 128 },
         "remaining_ms": { "type": "integer", "minimum": 0, "maximum": 90000 },
-        "state": { "enum": ["ringing", "connecting", "active", "ended"] }
+        "state": { "enum": ["ringing", "connecting", "active"] }
       }
     },
     "answer": {

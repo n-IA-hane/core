@@ -94,10 +94,26 @@ A phone can decline its own invitation without cancelling the other phones. If t
 | When the provider ends the call | What the receiver can learn |
 | --- | --- |
 | Before the sender dispatches a wake | No wake is sent. |
-| After wake delivery, before the app reconnects | HA has retired the invitation. A late `get` or `answer` returns `not_found`. |
+| After wake delivery, before the app reconnects | A late `get` or `answer` returns `state: ended` and the same reason as the live event. |
 | While the app is connected | The app receives `kind: end` with the specific reason. |
 
-The middle case is the open design question for CallKit. If it has already reported an incoming call and the server has retired it before the app reconnects, how should the app dismiss that call? The [late wake test](../checks/test_wake.py) covers cancellation, expiry and another device answering. All three are indistinguishable after the invitation is retired. A future interface could retain just the reason briefly, scoped to the same authorized installation. That would let CallKit distinguish an answer elsewhere from a caller cancellation without reviving the call.
+After a VoIP wake, report the incoming call immediately. Resume on the
+authenticated connection with `get`. If HA still reports ringing, keep the
+existing call. Hold any pending Answer action until connected. If HA returns
+`ended` or sends an end event, fail the pending Answer action first and report
+the end to CallKit once.
+
+| HA reason | CallKit end reason |
+| --- | --- |
+| `answered_elsewhere` | `.answeredElsewhere` |
+| `declined_elsewhere` | `.declinedElsewhere` |
+| `cancelled` | `.remoteEnded` |
+| `timeout` | `.unanswered` |
+| Anything else, including `failed`, `declined`, `busy`, `hangup` and `revoked` | `.failed` |
+
+The [late wake tests](../checks/test_wake.py) cover the original login, a
+different phone, revocation and expiry. Once the retention window closes, HA
+returns `not_found` as it does for an unknown or unauthorized reference.
 
 ## What changes on iOS?
 

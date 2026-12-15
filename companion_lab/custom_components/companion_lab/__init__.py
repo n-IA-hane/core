@@ -86,6 +86,11 @@ async def control(
         call = hass.data[DOMAIN].resolve(connection, msg["invitation_id"])
         result = await call.act(connection, action, fields)
     except Unavailable:
+        if action in ("get", "answer"):
+            ended = hass.data[DOMAIN].ended(connection, msg["invitation_id"])
+            if ended:
+                connection.send_result(msg["id"], ended)
+                return
         connection.send_error(msg["id"], ws.ERR_NOT_FOUND, "Invitation unavailable")
     except Conflict:
         connection.send_error(msg["id"], "invalid_state", "Action unavailable")

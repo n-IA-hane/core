@@ -3,9 +3,10 @@
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from hashlib import sha256
 import time
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import (
@@ -27,6 +28,7 @@ AVAILABLE = "companion_lab_availability"
 CAPABILITIES = ("notify", "calls.audio")
 VERSION = 1
 RECONNECT_SECONDS = 15
+END_MARGIN_SECONDS = 60
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +57,18 @@ class Binding:
     wake: Callable[[dict[str, Any]], None] | None = field(default=None, repr=False)
     unwatch: Callable[[], None] | None = field(default=None, repr=False)
 
+    @property
+    def audience(self) -> bytes:
+        """Match a new socket even when the previous binding has been retired."""
+        identity = (
+            self.registration,
+            self.target.device_id,
+            self.target.user_id,
+            self.token_id,
+            self.webhook,
+        )
+        return sha256(repr(identity).encode()).digest()
+
     def hello(self) -> dict[str, Any]:
         """Describe this registration without exposing the login or webhook."""
         return {
@@ -72,6 +86,14 @@ class Binding:
             )
 
 
+@dataclass(slots=True)
+class Outcome:
+    """Retain no call, provider, connection or media references."""
+
+    reason: str
+    expiry: asyncio.TimerHandle
+
+
 class Hub:
     """Routes messages on HA's existing connection. No sockets or polling tasks."""
 
@@ -81,6 +103,7 @@ class Hub:
         self.loop = hass.loop
         self._bindings: dict[str, Binding] = {}
         self._calls: dict[str, Invitation] = {}
+        self._ended: dict[str, dict[bytes, Outcome]] = {}
         self._unsubscribe: list[Callable[[], None]] = []
 
     @staticmethod
@@ -243,6 +266,8 @@ class Hub:
         key = link.target.device_id
         if self._bindings.get(key) is not link:
             return
+        if reason == "revoked":
+            self._revoke_outcomes(link)
         del self._bindings[key]
         self._clear_wake(link)
         if link.connection:
@@ -291,6 +316,7 @@ class Hub:
             link.grace.cancel()
             link.grace = None
         if "calls.audio" not in caps:
+            self._revoke_outcomes(link)
             self._clear_wake(link)
         link.connection, link.subscription, link.target = connection, msg["id"], target
         link.suspended = False
@@ -364,6 +390,8 @@ class Hub:
         caller: str,
         timeout: float,
         provider: Provider,
+        *,
+        call_id: UUID | None = None,
     ) -> Invitation | None:
         """Offer a call to one installation after the provider has authorized its user."""
         try:
@@ -372,8 +400,11 @@ class Hub:
             return None
         if device_id in self._calls or not 0 < timeout <= MAX_RING_SECONDS:
             return None
+        call_id = call_id or uuid4()
+        if call_id.version != 4 or link.audience in self._ended.get(str(call_id), {}):
+            return None
         call = self._calls[device_id] = Invitation(
-            self, link, caller, timeout, provider
+            self, link, caller, timeout, provider, call_id
         )
         try:
             if link.connection:
@@ -392,12 +423,55 @@ class Hub:
             raise
         return call
 
-    def remove(self, call: Invitation) -> None:
+    def _expire(self, call_id: str, audience: bytes) -> None:
+        outcomes = self._ended[call_id]
+        outcomes.pop(audience).expiry.cancel()
+        if not outcomes:
+            del self._ended[call_id]
+
+    def _revoke_outcomes(self, link: Binding) -> None:
+        audience = link.audience
+        for call_id, outcomes in tuple(self._ended.items()):
+            if audience in outcomes:
+                self._expire(call_id, audience)
+
+    def ended(
+        self, connection: websocket_api.ActiveConnection, call_id: str
+    ) -> dict[str, str] | None:
+        """Only the invited registration and login can read their own result."""
+        outcomes = self._ended.get(call_id)
+        if not outcomes:
+            return None
+        for link in self._bindings.values():
+            if (
+                link.connection is not connection
+                or "calls.audio" not in link.target.capabilities
+            ):
+                continue
+            outcome = outcomes.get(link.audience)
+            if (
+                outcome
+                and self._authorized(link)
+                and outcome.expiry.when() > self.loop.time()
+            ):
+                return {"state": "ended", "reason": outcome.reason}
+        return None
+
+    def remove(self, call: Invitation, reason: str) -> None:
         """Release the slot only if it still belongs to this invitation."""
         key = call.binding.target.device_id
         if self._calls.get(key) is call:
             del self._calls[key]
             link = call.binding
+            if reason != "revoked" and self._authorized(link):
+                audience = link.audience
+                expiry = self.loop.call_later(
+                    call.ring_seconds + END_MARGIN_SECONDS,
+                    self._expire,
+                    call.id,
+                    audience,
+                )
+                self._ended.setdefault(call.id, {})[audience] = Outcome(reason, expiry)
             if link.grace:
                 link.grace.cancel()
                 link.grace = None
@@ -430,4 +504,8 @@ class Hub:
             if link.connection:
                 link.connection.subscriptions.pop(link.subscription, None)
         self._bindings.clear()
+        for outcomes in self._ended.values():
+            for outcome in outcomes.values():
+                outcome.expiry.cancel()
+        self._ended.clear()
         await asyncio.gather(*(call.revoke() for call in tuple(self._calls.values())))

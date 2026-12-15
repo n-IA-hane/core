@@ -44,7 +44,10 @@ async def test_ring_and_notice(
     await call.end("answered_elsewhere")
     assert (await client.receive_json())["event"]["reason"] == "answered_elsewhere"
     await call.end()
-    assert not (await act(client, call, "answer", 3))["success"]
+    assert (await act(client, call, "answer", 3))["result"] == {
+        "state": "ended",
+        "reason": "answered_elsewhere",
+    }
     door.async_close.assert_awaited_once_with("answered_elsewhere", withdraw=False)
     door.async_answer.assert_not_awaited()
 
@@ -147,10 +150,14 @@ async def test_revoke(
         )
     elif reason == "shutdown":
         await hub.close()
-    expected = "expired" if reason == "expiry" else "revoked"
+    expected = "timeout" if reason == "expiry" else "revoked"
     event = await asyncio.wait_for(client.receive_json(), 2)
     assert event["event"]["reason"] == expected
-    assert not (await act(client, call, "answer"))["success"]
+    response = await act(client, call, "answer")
+    if reason == "expiry":
+        assert response["result"] == {"state": "ended", "reason": "timeout"}
+    else:
+        assert not response["success"]
     door.async_close.assert_awaited_once_with(expected, withdraw=True)
 
 
@@ -214,7 +221,10 @@ async def test_provider_can_cancel_during_answer(
     await asyncio.wait_for(waiting.wait(), 1)
     await call.end("answered_elsewhere")
     assert (await reply)["event"]["reason"] == "answered_elsewhere"
-    assert not (await asyncio.wait_for(client.receive_json(), 1))["success"]
+    assert (await asyncio.wait_for(client.receive_json(), 1))["result"] == {
+        "state": "ended",
+        "reason": "answered_elsewhere",
+    }
     provider.async_close.assert_awaited_once()
     assert call.state == "ended"
 
@@ -319,12 +329,20 @@ async def test_two_devices_ready_together_no_sip(
                 for i, reply in enumerate(replies)
                 if reply.get("result", {}).get("state") == "active"
             ]
+            assert calls[0].id == calls[1].id
             other = 1 - winner
             lost = [replies[other], await clients[other].receive_json()]
             assert any(
                 r.get("event", {}).get("reason") == "answered_elsewhere" for r in lost
             ), lost
             assert any(r.get("success") is False for r in lost)
+            assert (await act(clients[other], calls[other], "get", 5))["result"] == {
+                "state": "ended",
+                "reason": "answered_elsewhere",
+            }
+            assert (await act(clients[winner], calls[winner], "get", 5))["result"][
+                "state"
+            ] == "active"
             track = peers[winner].getReceivers()[0].track
             pcm = []
             for _ in range(20):
@@ -338,6 +356,11 @@ async def test_two_devices_ready_together_no_sip(
             "companion_lab_demo", "cancel", {}, blocking=True, context=context
         )
         assert (await clients[winner].receive_json())["event"]["reason"] == "hangup"
+        for index, reason in ((other, "answered_elsewhere"), (winner, "hangup")):
+            assert (await act(clients[index], calls[index], "answer", 6))["result"] == {
+                "state": "ended",
+                "reason": reason,
+            }
         await hass.services.async_call(
             "companion_lab_demo", "ring", targets, context=context, blocking=True
         )

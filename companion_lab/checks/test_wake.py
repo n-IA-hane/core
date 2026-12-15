@@ -11,7 +11,7 @@ from pytest_homeassistant.typing import WebSocketGenerator
 from homeassistant.auth.models import User
 from homeassistant.core import HomeAssistant
 
-from .client import Handset, act, subscribe
+from .client import Handset, act, connect, subscribe
 
 
 async def test_sleeping_installation_must_reauthenticate(
@@ -72,6 +72,8 @@ async def test_sleeping_installation_must_reauthenticate(
         "rotate",
         "cancelled",
         "answered_elsewhere",
+        "declined_elsewhere",
+        "failed",
         "expiry",
     ],
 )
@@ -122,21 +124,27 @@ async def test_stale_wake_cannot_resurrect_a_call(
         )
     elif reason == "unregister":
         detach()
-    elif reason in ("cancelled", "answered_elsewhere"):
+    elif reason in ("cancelled", "answered_elsewhere", "declined_elsewhere", "failed"):
         await call.end(reason)
     else:
         await asyncio.sleep(0.2)
     await hass.async_block_till_done()
     assert call.state == "ended"
-    if reason in ("cancelled", "answered_elsewhere", "expiry"):
+    if reason in (
+        "cancelled",
+        "answered_elsewhere",
+        "declined_elsewhere",
+        "failed",
+        "expiry",
+    ):
         next_client = await hass_ws_client(hass, access_token=token)
         assert (await subscribe(next_client, "room"))["success"]
         assert (await next_client.receive_json())["event"]["type"] == "hello"
-        # A late wake cannot recover the caller or even the terminal reason.
+        expected = "timeout" if reason == "expiry" else reason
         for command_id, action in enumerate(("get", "answer"), 2):
             reply = await act(next_client, call, action, command_id)
             assert reply["id"] == command_id
-            assert reply["error"]["code"] == "not_found"
+            assert reply["result"] == {"state": "ended", "reason": expected}
             assert "Visitor" not in repr(reply)
     else:
         assert not hub.targets("calls.audio")
@@ -195,3 +203,85 @@ async def test_replacing_wake_transport_is_generation_safe(
     new.assert_called_once()
     await call.end()
     last()
+
+
+async def test_retired_call_requires_original_login_and_registration(
+    hass: HomeAssistant,
+    hub: Hub,
+    handset: Handset,
+    hass_ws_client: WebSocketGenerator,
+    hass_admin_user: User,
+) -> None:
+    """A fresh socket can resume its outcome after losing an unenrolled route."""
+    entry, phone = handset("desk")
+    handset("other")
+    client = await connect(hass, hass_ws_client, "desk")
+    call = hub.ring(phone.id, entry.data["user_id"], "Visitor", 10, AsyncMock())
+    await client.receive_json()
+    await client.close()
+    await hass.async_block_till_done()
+    await call.end("declined_elsewhere")
+    assert not hub.targets("calls.audio")
+    sibling = await connect(hass, hass_ws_client, "other")
+    assert (await act(sibling, call, "get"))["error"]["code"] == "not_found"
+    login = await hass.auth.async_create_refresh_token(
+        hass_admin_user, "https://example.test/"
+    )
+    token = hass.auth.async_create_access_token(login)
+    other = await hass_ws_client(hass, access_token=token)
+    assert (await subscribe(other, "desk"))["success"]
+    await other.receive_json()
+    assert (await act(other, call, "answer"))["error"]["code"] == "not_found"
+    await other.close()
+    await hass.async_block_till_done()
+    fresh = await connect(hass, hass_ws_client, "desk")
+    assert (await act(fresh, call, "get"))["result"] == {
+        "state": "ended",
+        "reason": "declined_elsewhere",
+    }
+    await fresh.send_json({"id": 3, "type": "unsubscribe_events", "subscription": 1})
+    assert (await fresh.receive_json())["success"]
+    assert (await subscribe(fresh, "desk", 4))["success"]
+    await fresh.receive_json()
+    assert (await act(fresh, call, "get", 5))["error"]["code"] == "not_found"
+
+
+async def test_late_answer_has_fixed_retention_and_cannot_disturb_redial(
+    hass: HomeAssistant,
+    hub: Hub,
+    handset: Handset,
+    hass_ws_client: WebSocketGenerator,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify the expiry timer, including removal without further traffic."""
+    entry, phone = handset("bell")
+    client = await connect(hass, hass_ws_client, "bell")
+    user = entry.data["user_id"]
+    call = hub.ring(phone.id, user, "Visitor", 8, AsyncMock())
+    await client.receive_json()
+    start = hass.loop.time()
+    await call.end()
+    await client.receive_json()
+    (outcome,) = hub._ended[call.id].values()  # noqa: SLF001 - verify timer cleanup
+    assert start + 68 <= outcome.expiry.when() <= hass.loop.time() + 68
+    redial = hub.ring(phone.id, user, "Next", 10, AsyncMock())
+    await client.receive_json()
+    assert (await act(client, call, "answer"))["result"] == {
+        "state": "ended",
+        "reason": "cancelled",
+    }
+    assert (await act(client, redial, "get", 3))["result"]["state"] == "ringing"
+    with monkeypatch.context() as patch:
+        patch.setattr("custom_components.companion_lab.hub.END_MARGIN_SECONDS", 0)
+        await redial.end()
+        await client.receive_json()
+        short = hub.ring(phone.id, user, "Short", 0.05, AsyncMock())
+        await client.receive_json()
+        await short.end()
+        await client.receive_json()
+    await asyncio.sleep(0.1)
+    assert short.id not in hub._ended  # noqa: SLF001 - verify timer cleanup
+    assert (await act(client, short, "get", 4))["error"]["code"] == "not_found"
+    await hub.close()
+    assert not hub._ended  # noqa: SLF001 - verify timer cleanup
+    assert outcome.expiry.cancelled()

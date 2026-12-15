@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, Protocol
-from uuid import uuid4
+from uuid import UUID
 
 if TYPE_CHECKING:
     from .hub import Binding, Hub
@@ -15,7 +15,8 @@ END_REASONS = frozenset(
     {
         "cancelled",
         "answered_elsewhere",
-        "expired",
+        "timeout",
+        "declined_elsewhere",
         "declined",
         "busy",
         "failed",
@@ -56,12 +57,20 @@ class Invitation:
     """Bound the lifetime of a single offer, independently of other participants."""
 
     def __init__(
-        self, hub: Hub, target: Binding, caller: str, timeout: float, provider: Provider
+        self,
+        hub: Hub,
+        target: Binding,
+        caller: str,
+        timeout: float,
+        provider: Provider,
+        call_id: UUID,
     ) -> None:
         """Schedule expiry as soon as the provider offers the call."""
         self.hub = hub
         self.binding = target
-        self.id = str(uuid4())
+        self.id = str(call_id)
+        self.ring_seconds = timeout
+        self.reason: str | None = None
         self.caller = caller[:128] or "Incoming call"
         self.provider = provider
         self.state = "ringing"
@@ -70,7 +79,7 @@ class Invitation:
         self._candidates = 0
         self._deadline = hub.loop.time() + timeout
         self._expires_at_ms = hub.now_ms() + round(timeout * 1000)
-        self._expiry = hub.loop.call_at(self._deadline, self.stop, "expired")
+        self._expiry = hub.loop.call_at(self._deadline, self.stop, "timeout")
         self._pending: asyncio.Task | None = None
 
     def _remaining(self) -> int:
@@ -87,6 +96,8 @@ class Invitation:
 
     def describe(self) -> dict[str, Any]:
         """Return caller details only to the authenticated recipient."""
+        if self.reason:
+            return {"state": "ended", "reason": self.reason}
         return {
             "invitation_id": self.id,
             "caller": self.caller,
@@ -108,13 +119,16 @@ class Invitation:
         await self._finish(reason, withdraw=False)
 
     async def _finish(self, reason: str, *, withdraw: bool) -> None:
+        if reason == "expired":
+            reason = "timeout"
         if reason not in END_REASONS:
             raise ValueError("Invalid call end reason")
         if self.state == "ended":
             return
         self.state = "ended"
         self._expiry.cancel()
-        self.hub.remove(self)
+        self.reason = reason
+        self.hub.remove(self, reason)
         if self._pending and self._pending is not asyncio.current_task():
             self._pending.cancel()
         try:
@@ -129,18 +143,20 @@ class Invitation:
         finally:
             await self.provider.async_close(reason, withdraw=withdraw)
 
-    def _check(self, connection: Any) -> None:
+    async def _check(self, connection: Any) -> None:
         if self.state == "ended" or self.binding.connection is not connection:
             raise Unavailable
         if self.state != "active" and self.hub.loop.time() >= self._deadline:
-            self.stop("expired")
+            await self._finish(
+                "timeout" if self.state == "ringing" else "failed", withdraw=True
+            )
             raise Unavailable
 
     async def act(
         self, connection: Any, action: str, fields: dict[str, Any]
     ) -> dict[str, Any]:
         """Serialize negotiation, but never queue a hangup behind ICE."""
-        self._check(connection)
+        await self._check(connection)
         if action == "get":
             return self.describe()
         if action in ("decline", "busy", "hangup"):
@@ -151,7 +167,7 @@ class Invitation:
             )
             return self.describe()
         async with self._lock:
-            self._check(connection)
+            await self._check(connection)
             try:
                 reply = await self._step(action, fields)
             except Conflict, Unavailable:
@@ -165,7 +181,7 @@ class Invitation:
                 _LOGGER.debug("Call provider failed (%s)", type(err).__name__)
                 await self._finish("failed", withdraw=True)
                 raise Unavailable from None
-            self._check(connection)
+            await self._check(connection)
             return reply
 
     async def _step(self, action: str, fields: dict[str, Any]) -> dict[str, Any]:

@@ -92,3 +92,7 @@ async def test_real_messages(
         VALIDATOR.validate((await act(client, call, action, i, **data))["result"])
     await call.end("hangup")
     VALIDATOR.validate((await client.receive_json())["event"])
+    ended = (await act(client, call, "get", 7))["result"]
+    VALIDATOR.validate(ended)
+    assert ended == {"state": "ended", "reason": "hangup"}
+    assert not VALIDATOR.is_valid({**ended, "caller": "The door"})
